@@ -9,10 +9,10 @@ const {Store, assertExternalBackupTarget} = require('../app/store.cjs');
 const demo = require('../app/data/900.json');
 const review = require('../app/data/900-review.json');
 
-function createStore(t) {
+function createStore(t, StoreType = Store) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tingjie-unit-'));
   t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
-  const store = new Store(dir);
+  const store = new StoreType(dir);
   store.load();
   return store;
 }
@@ -70,20 +70,24 @@ test('corrupt progress without a valid backup does not silently replace the orig
 });
 
 test('adding a lesson preserves recorded progress and initializes only the new lesson', t => {
-  const original = createStore(t);
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'tingjie-catalog-'));
+  t.after(() => fs.rmSync(fixture, {recursive:true, force:true}));
+  function storeForCatalog(version, entries) {
+    const dir = path.join(fixture, version);
+    fs.mkdirSync(path.join(dir, 'data'), {recursive:true});
+    fs.writeFileSync(path.join(dir, 'data', 'catalog.json'), JSON.stringify(entries));
+    const storeFile = path.join(dir, 'store.cjs');
+    fs.copyFileSync(require.resolve('../app/store.cjs'), storeFile);
+    return require(storeFile).Store;
+  }
+  const firstLesson = {id:demo.id, questionIds:demo.questions.map(q => q.id)};
+  const newLesson = {id:'901', questionIds:['1','2']};
+  const original = createStore(t, storeForCatalog('original', [firstLesson]));
   original.answer(demo.questions[0].id, 'B');
   original.playback(7);
   const bytes = fs.readFileSync(original.file);
   const backup = JSON.parse(bytes);
-  const expanded = fs.mkdtempSync(path.join(os.tmpdir(), 'tingjie-catalog-'));
-  t.after(() => fs.rmSync(expanded, {recursive:true, force:true}));
-  fs.mkdirSync(path.join(expanded, 'data'));
-  const catalog = require('../app/data/catalog.json');
-  fs.writeFileSync(path.join(expanded, 'data/catalog.json'),
-    JSON.stringify([...catalog, {id:'901', questionIds:['1','2']}]));
-  const storeFile = path.join(expanded, 'store.cjs');
-  fs.copyFileSync(require.resolve('../app/store.cjs'), storeFile);
-  const {Store:ExpandedStore} = require(storeFile);
+  const ExpandedStore = storeForCatalog('expanded', [firstLesson, newLesson]);
   const upgraded = new ExpandedStore(original.dir);
   upgraded.load();
   assert.equal(upgraded.locked, false);

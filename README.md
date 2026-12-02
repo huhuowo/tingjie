@@ -6,6 +6,8 @@
 
 仓库内置原创示例《校园修理工坊》，约 68 秒，含两道听力题。先听录音作答，提交后可展开完整听力稿。[下载示例录音](app/media/900.mp3) · [查看两道题的选项](app/data/900.json) · [示例素材来源](DEMO-SOURCE.md)
 
+第一次使用时，可以跟着教程完成两道示例题、备份笔记，再用自己的录音制作第 901 课。[0.4 入门教程](docs/入门教程.md)
+
 ## 在 Windows 上运行
 
 普通用户可以下载发行包，完整解压后双击「听阶.exe」。原创示例也提供单独的录音与题面包。[Windows x64 下载](https://github.com/huhuowo/tingjie/releases/download/v0.4.0/Tingjie-0.4.0-Windows-x64.zip) · [原创示例包](https://github.com/huhuowo/tingjie/releases/download/v0.4.0/Tingjie-Demo-900.zip)
