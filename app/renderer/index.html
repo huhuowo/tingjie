@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; media-src 'self' file:; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>听阶 · 六级听力</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div><strong>听阶</strong><span>六级听力</span></div></div>
+    <nav aria-label="主导航">
+      <button id="nav-library" class="nav-item"><span class="icon icon-library" aria-hidden="true"></span>课程库</button>
+      <button id="nav-practice" class="nav-item selected" aria-current="page"><span class="icon icon-headphones" aria-hidden="true"></span>当前练习<span id="pack-tag" class="tiny-tag"></span></button>
+      <button id="nav-history" class="nav-item"><span class="icon icon-history" aria-hidden="true"></span>学习记录<span id="history-count" class="nav-count">0</span></button>
+    </nav>
+    <section class="quick-picker">
+      <label for="pack-select">快速切课</label>
+      <div id="pack-group"></div>
+      <select id="pack-select" aria-label="选择练习" disabled><option>正在读取…</option></select>
+      <small id="catalog-summary"></small>
+    </section>
+    <div class="sidebar-bottom">
+      <div class="utility-list"><button id="export" class="utility">导出备份</button><button id="import" class="utility">从备份恢复</button><button id="data-directory" class="utility">打开记录文件夹</button></div>
+      <div class="credits"><span class="local-dot">本机离线练习</span><span id="version"></span></div>
+    </div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar"><div class="breadcrumb">六级听力<span aria-hidden="true">/</span><strong id="current-view-label">当前练习</strong></div><span id="save-state" role="status">正在读取记录…</span></header>
+    <main>
+      <div id="banner" class="banner" role="alert" hidden></div>
+      <button id="recover" class="danger" hidden>保留旧文件并重新开始</button>
+      <section id="library-view" hidden>
+        <div class="page-heading"><div><h1>课程库</h1><p id="library-summary"></p></div><button id="resume-practice" class="primary">回到当前练习</button></div>
+        <div class="library-filters"><label>年份<select id="library-year"></select></label><label>考试月份<select id="library-month"></select></label><span id="filtered-count"></span></div>
+        <div id="library-groups"></div>
+      </section>
+      <section id="practice-view">
+        <div class="page-heading"><div><div id="pack-eyebrow" class="eyebrow"></div><h1 id="pack-title">正在加载…</h1><p id="pack-subtitle"></p></div><button id="browse-packs" class="secondary">浏览课程库 <span aria-hidden="true">↗</span></button></div>
+        <div class="study-layout">
+          <div class="listening-column">
+            <section class="player-card" aria-label="听力播放器">
+              <div class="player-top"><span class="player-label">精听播放</span><span id="pack-number"></span></div>
+              <div class="player-title" id="player-title"></div>
+              <div class="material-meta"><span id="question-count"></span><span id="duration">正在读取音频</span></div>
+              <audio id="audio" preload="metadata" aria-label="听力音频"></audio>
+              <p id="audio-error" class="audio-error" role="alert" hidden>音频读取失败，请确认软件文件夹完整后重新打开。</p>
+              <div class="transport">
+                <button id="seek-back" class="jump" type="button" disabled>−5 秒</button>
+                <button id="toggle-play" type="button" class="play-control" aria-label="播放音频" title="播放音频" disabled><span class="play-icon" aria-hidden="true"></span></button>
+                <button id="seek-forward" class="jump" type="button" disabled>+5 秒</button>
+              </div>
+              <div class="playback-position"><label for="playback-position">播放进度</label><span id="position-time">0:00 / --:--</span><input id="playback-position" type="range" min="0" max="0" value="0" step="1" disabled></div>
+              <div class="audio-options"><label>音量 <select id="volume" aria-label="音量"><option value="0">静音</option><option value="25">25%</option><option value="50">50%</option><option value="75">75%</option><option value="100" selected>100%</option></select></label><label>倍速 <select id="speed" aria-label="播放速度"><option value="0.75">0.75×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select></label></div>
+              <div class="loop-section"><h2>片段循环</h2><div class="loop-tools"><button id="mark-a" title="将当前播放位置设为循环起点">设起点 A</button><button id="mark-b" title="将当前播放位置设为循环终点">设终点 B</button><button id="loop" disabled>开启循环</button></div><p id="loop-status">先设起点 A，再设终点 B。</p></div>
+            </section>
+            <details class="guide-card"><summary>精听练习方法</summary><ol><li>第一遍原速听，选出答案。</li><li>提交后对照选项，标出没听清的时间点。</li><li>用 A/B 循环回听，再用自己的话说明依据。</li></ol></details>
+          </div>
+          <section class="questions-card"><div class="questions-header"><div><span id="phase" class="section-label">听与作答</span><h2 id="question-title"></h2></div><span id="answered" class="answered"></span></div>
+            <progress id="answer-progress" aria-label="答题进度" value="0" max="1"></progress><p id="instruction" class="instruction" lang="en"></p>
+            <div id="result" class="result" role="status" hidden></div>
+            <form id="question-form"><div id="questions"></div><div class="submit-area"><span id="submit-note">选完本节所有题目即可提交。</span><button id="submit" type="submit" class="primary" disabled>提交并复盘 <span aria-hidden="true">→</span></button></div></form>
+            <details id="offline-transcript" class="offline-transcript" hidden><summary>核对听力原文</summary><p id="transcript-text" lang="en"></p></details>
+            <div id="after-submit" class="after-submit" hidden><button id="next-pack" class="primary" hidden>下一节</button><button id="new-attempt" class="secondary">再练一次</button><button id="transcript" class="secondary" title="在系统浏览器打开材料来源">查看材料来源 ↗</button><small id="review-source"></small></div>
+          </section>
+        </div>
+      </section>
+      <section id="history-view" hidden><div class="page-heading"><div><div class="eyebrow">当前课程</div><h1>学习记录</h1><p id="history-context"></p></div><button id="back-practice" class="secondary">回到当前练习</button></div><div class="history-summary" id="history-summary"></div><div id="history-list"></div></section>
+    </main>
+  </div>
+  <dialog id="confirm-new"><h2>开始新一轮练习？</h2><p>已提交的答案和复盘会留在学习记录中。</p><div class="dialog-actions"><button id="cancel-new" class="secondary">先不开始</button><button id="confirm-new-button" class="primary">开始新一轮</button></div></dialog>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "name": "tingjie",
+  "productName": "听阶 · 六级听力",
+  "version": "0.4.0",
+  "description": "六级听力 · 先听，再想明白",
+  "author": "听阶项目贡献者",
+  "main": "main.cjs"
+}

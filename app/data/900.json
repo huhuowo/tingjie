@@ -1,0 +1,29 @@
+{
+  "id": "900",
+  "title": "原创示例 · 校园生活",
+  "section": "校园修理工坊",
+  "subtitle": "校园修理工坊 · 第 1—2 题",
+  "duration": "1分08秒",
+  "source": "听阶原创示例。本文、题目和解析为本项目编写，录音使用 eSpeak NG 的内置英语合成语音。",
+  "instruction": "Questions 1 and 2 are based on the talk you have just heard.",
+  "questions": [
+    {
+      "id": "1",
+      "options": {
+        "A": "To check how much the object is worth.",
+        "B": "To help volunteers choose the tools they need.",
+        "C": "To prove that the visitor owns the object.",
+        "D": "To show what the object looked like after repair."
+      }
+    },
+    {
+      "id": "2",
+      "options": {
+        "A": "A visitor books a second appointment for next week.",
+        "B": "A visitor finishes every repair within an hour.",
+        "C": "A visitor brings a written plan to the workshop.",
+        "D": "A visitor can explain a repair step to try at home."
+      }
+    }
+  ]
+}
