@@ -4,15 +4,27 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const {isDeepStrictEqual}=require('node:util');
 const MAX_BYTES=16*1024*1024;
+const MAX_PLAYBACK_SECONDS = 3600;
 const catalog=require('./data/catalog.json');
 const packIds=catalog.map(p=>p.id);
 const edition = 'tingjie-public';
 const questionKeys=id=>catalog.find(p=>p.id===id)?.questionIds;
 function freshAttempt() {
-  return {id: crypto.randomUUID(), startedAt: new Date().toISOString(), submittedAt: null, answers: {}, notes: {}, playback: 0};
+  return {id: crypto.randomUUID(), startedAt: new Date().toISOString(), submittedAt: null, answers: {}, notes: {}, clips: {}, playback: 0};
 }
 function freshState() {
   return {schemaVersion:1,edition,packIds:[...packIds],selectedPackId:packIds[0],packs:Object.fromEntries(packIds.map(id=>[id,{active:freshAttempt(),history:[]}])),updatedAt:new Date().toISOString()};
+}
+function isRecord(value) {
+  if (!value || typeof value !== 'object') return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+function validClipRange(range) {
+  return isRecord(range) && Object.keys(range).length === 2 &&
+    Object.hasOwn(range, 'start') && Object.hasOwn(range, 'end') &&
+    Number.isFinite(range.start) && Number.isFinite(range.end) &&
+    range.start >= 0 && range.end > range.start + 0.3 && range.end <= MAX_PLAYBACK_SECONDS;
 }
 function validAttempt(a,keys) {
   if (!a || typeof a.id !== 'string' || !a.id.length || a.id.length > 100 || typeof a.startedAt !== 'string' || !Number.isFinite(Date.parse(a.startedAt))) return false;
@@ -20,8 +32,14 @@ function validAttempt(a,keys) {
   if (!a.answers || typeof a.answers !== 'object' || Array.isArray(a.answers) || !a.notes || typeof a.notes !== 'object' || Array.isArray(a.notes)) return false;
   if (!Object.entries(a.answers).every(([k,v]) => keys.includes(k) && typeof v === 'string' && /^[ABCD]$/.test(v))) return false;
   if (!Object.entries(a.notes).every(([k,v]) => keys.includes(k) && typeof v === 'string' && v.length <= 4000)) return false;
+  if (Object.hasOwn(a, 'clips')) {
+    if (!isRecord(a.clips)) return false;
+    for (const [question, range] of Object.entries(a.clips)) {
+      if (!a.submittedAt || !keys.includes(question) || !validClipRange(range)) return false;
+    }
+  }
   if (a.submittedAt && !keys.every(k => a.answers[k])) return false;
-  return Number.isFinite(a.playback) && a.playback >= 0 && a.playback <= 3600;
+  return Number.isFinite(a.playback) && a.playback >= 0 && a.playback <= MAX_PLAYBACK_SECONDS;
 }
 function validatePack(s,id) {
   const keys=questionKeys(id);
@@ -30,10 +48,13 @@ function validatePack(s,id) {
   const ids = new Set(s.history.map(a => a.id));
   if (ids.size !== s.history.length) throw new Error('历史记录编号重复。');
   const activeCopy = s.history.find(a => a.id === s.active.id);
-  if (s.active.submittedAt && (!activeCopy || !isDeepStrictEqual(activeCopy,s.active))) throw new Error('本次练习与历史副本不一致。');
+  // Older exports omit clips. Compare empty and omitted maps the same way while
+  // keeping the full consistency check for this submission's two copies.
+  const withClips = a => Object.hasOwn(a, 'clips') ? a : {...a, clips:{}};
+  if (s.active.submittedAt && (!activeCopy || !isDeepStrictEqual(withClips(activeCopy),withClips(s.active)))) throw new Error('本次练习与历史副本不一致。');
   if (!s.active.submittedAt && activeCopy) throw new Error('未提交练习不应出现在历史记录中。');
   // Reconstruct known fields rather than trusting arbitrary imported properties.
-  const copy = a => ({id:a.id, startedAt:a.startedAt, submittedAt:a.submittedAt, answers:{...a.answers}, notes:{...a.notes}, playback:a.playback});
+  const copy = a => ({id:a.id, startedAt:a.startedAt, submittedAt:a.submittedAt, answers:{...a.answers}, notes:{...a.notes}, clips:structuredClone(a.clips ?? {}), playback:a.playback});
   return {active:copy(s.active),history:s.history.map(copy)};
 }
 function validateState(input) {
@@ -120,8 +141,23 @@ class Store {
     if(!questionKeys(this.state.selectedPackId).includes(question) || typeof note!=='string' || note.length>4000) throw new Error('笔记过长或题号无效。');
     return this.change(state => {const s=this.current(state);s.active.notes[question]=note; const h=s.history.find(a=>a.id===s.active.id); if(h) h.notes[question]=note; });
   }
+  clip(question, range) {
+    return this.change(state => {
+      const {active, history} = this.current(state);
+      if (!active.submittedAt) throw new Error('请先提交本次作答，再保存题目片段。');
+      if (!questionKeys(state.selectedPackId).includes(question)) throw new Error('片段题号无效。');
+      if (range === null) {
+        delete active.clips[question];
+      } else {
+        if (!validClipRange(range)) throw new Error('片段起止时间无效。');
+        active.clips[question] = {start:range.start, end:range.end};
+      }
+      const submission = history.find(attempt => attempt.id === active.id);
+      submission.clips = structuredClone(active.clips);
+    });
+  }
   playback(seconds) {
-    if(!Number.isFinite(seconds)||seconds<0||seconds>3600) throw new Error('播放位置无效。');
+    if(!Number.isFinite(seconds)||seconds<0||seconds>MAX_PLAYBACK_SECONDS) throw new Error('播放位置无效。');
     if(!this.locked&&this.current().active.playback===seconds)return this.state;
     return this.change(state=>{const s=this.current(state);s.active.playback=seconds;const h=s.history.find(a=>a.id===s.active.id);if(h)h.playback=seconds;});
   }

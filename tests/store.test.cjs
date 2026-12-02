@@ -112,3 +112,100 @@ test('adding a lesson preserves recorded progress and initializes only the new l
   assert.deepEqual(reopened.current(), backup.packs[demo.id]);
   assert.deepEqual(reopened.state.packs['901'].active.answers, {});
 });
+
+test('per-question clips survive reopen and import, stay on their attempt, and can be removed', t => {
+  const store = createStore(t);
+  const firstLesson = require('../app/data/catalog.json').find(p => p.id === store.state.selectedPackId);
+  const [first, second] = firstLesson.questionIds;
+  const firstRange = {start:0, end:1.25};
+  const secondRange = {start:2.5, end:8.25};
+  assert.throws(() => store.clip(first, firstRange), /先提交/);
+  for (const id of firstLesson.questionIds) store.answer(id, 'A');
+  store.submit();
+  const attemptId = store.current().active.id;
+  store.clip(first, firstRange);
+  store.clip(second, secondRange);
+  store.clip(first, {start:1, end:4});
+  const expected = {[first]:{start:1,end:4}, [second]:secondRange};
+  const imported = JSON.parse(JSON.stringify(store.state));
+  const reopened = new Store(store.dir);
+  reopened.load();
+  assert.deepEqual(reopened.current().active.clips, expected);
+  assert.deepEqual(reopened.current().history[0].clips, expected);
+  reopened.clip(first, null);
+  assert.deepEqual(reopened.current().active.clips, {[second]:secondRange});
+  assert.deepEqual(reopened.current().history[0].clips, {[second]:secondRange});
+  reopened.importState(imported);
+  reopened.newAttempt();
+  assert.deepEqual(reopened.current().active.clips, {});
+  assert.throws(() => reopened.clip(first, null), /先提交/);
+  for (const id of firstLesson.questionIds) reopened.answer(id, 'B');
+  reopened.submit();
+  reopened.clip(first, firstRange);
+  assert.deepEqual(reopened.current().history.find(a => a.id === attemptId).clips, expected);
+  assert.deepEqual(reopened.current().active.clips, {[first]:firstRange});
+});
+
+test('invalid clips in edits or backups leave saved answers and history intact', t => {
+  const store = createStore(t);
+  const {questionIds} = require('../app/data/catalog.json').find(p => p.id === store.state.selectedPackId);
+  const [q] = questionIds;
+  const range = {start:0, end:2};
+  const unsubmitted = structuredClone(store.state);
+  unsubmitted.packs[unsubmitted.selectedPackId].active.clips[q] = range;
+  assert.throws(() => store.importState(unsubmitted));
+  for (const id of questionIds) store.answer(id,'C');
+  store.submit();
+  const bytes = fs.readFileSync(store.file);
+  const invalid = [
+    {}, [], {start:-1, end:2}, {start:0, end:3601}, {start:2, end:1},
+    {start:1,end:1.3}, {start:NaN,end:3}, {start:0,end:Infinity},
+    {start:'0',end:1}, {start:0,end:1,other:3}
+  ];
+  const forged = (id, clips) => {
+    const state = structuredClone(store.state);
+    state.packs[state.selectedPackId].active.clips = clips;
+    state.packs[state.selectedPackId].history[0].clips = structuredClone(clips);
+    assert.throws(() => store.importState(state), id);
+  };
+  for (const bad of invalid) {
+    assert.throws(() => store.clip(q,bad));
+    forged('invalid segment', {[q]:bad});
+  }
+  assert.throws(() => store.clip('unknown',range), /题号/);
+  assert.throws(() => store.clip('unknown',null), /题号/);
+  forged('unknown question', {unknown:range});
+  for (const clips of [null, [], '', 3, new Date()]) forged('invalid clip map', clips);
+  const mismatch = structuredClone(store.state);
+  mismatch.packs[mismatch.selectedPackId].active.clips[q] = range;
+  assert.throws(() => store.importState(mismatch), /不一致/);
+  store.locked = true;
+  assert.throws(() => store.clip(q,range), /先恢复/);
+  assert.throws(() => store.clip(q,null), /先恢复/);
+  assert.deepEqual(fs.readFileSync(store.file), bytes);
+});
+
+test('legacy attempts without clips load and restore with an empty clip map', t => {
+  const store = createStore(t);
+  const {questionIds} = require('../app/data/catalog.json').find(p => p.id === store.state.selectedPackId);
+  for (const id of questionIds) store.answer(id,'A');
+  store.submit();
+  const legacy = structuredClone(store.state);
+  for (const pack of Object.values(legacy.packs)) {
+    delete pack.active.clips;
+    for (const attempt of pack.history) delete attempt.clips;
+  }
+  const original = JSON.stringify(legacy);
+  fs.writeFileSync(store.file, original);
+  const reopened = new Store(store.dir);
+  reopened.load();
+  assert.equal(reopened.locked,false);
+  assert.deepEqual(reopened.current().active.clips, {});
+  assert.deepEqual(reopened.current().history[0].clips, {});
+  assert.equal(fs.readFileSync(store.file, 'utf8'), original);
+  // Also accept the equivalent empty map in one copy of an old submission.
+  legacy.packs[legacy.selectedPackId].active.clips = {};
+  reopened.importState(legacy);
+  reopened.clip(questionIds[0], {start:0,end:1});
+  assert.equal(reopened.current().history[0].clips[questionIds[0]].end, 1);
+});

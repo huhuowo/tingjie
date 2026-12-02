@@ -1,12 +1,13 @@
 {
   "name": "tingjie-desktop",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "description": "离线英语听力练习与复盘",
   "scripts": {
     "start": "electron app",
     "test": "node --test tests/store.test.cjs",
     "test:desktop": "node tests/desktop.cjs",
+    "test:replay": "node tests/replay.cjs",
     "package": "node scripts/package.cjs"
   },
   "devDependencies": {

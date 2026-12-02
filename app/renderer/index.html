@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; media-src 'self' file:; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>听阶 · 六级听力</title>
   <link rel="stylesheet" href="styles.css">
+  <script src="clip-player.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
@@ -55,6 +56,12 @@
               <div class="playback-position"><label for="playback-position">播放进度</label><span id="position-time">0:00 / --:--</span><input id="playback-position" type="range" min="0" max="0" value="0" step="1" disabled></div>
               <div class="audio-options"><label>音量 <select id="volume" aria-label="音量"><option value="0">静音</option><option value="25">25%</option><option value="50">50%</option><option value="75">75%</option><option value="100" selected>100%</option></select></label><label>倍速 <select id="speed" aria-label="播放速度"><option value="0.75">0.75×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select></label></div>
               <div class="loop-section"><h2>片段循环</h2><div class="loop-tools"><button id="mark-a" title="将当前播放位置设为循环起点">设起点 A</button><button id="mark-b" title="将当前播放位置设为循环终点">设终点 B</button><button id="loop" disabled>开启循环</button></div><p id="loop-status">先设起点 A，再设终点 B。</p></div>
+              <div id="practice-clip-dock"><div id="clip-controls" hidden>
+                <label for="clip-repeat">回听次数</label>
+                <select id="clip-repeat"><option value="1">1次</option><option value="3">3次</option><option value="infinite">无限循环</option></select>
+                <button id="clip-stop" type="button" hidden>停止回听</button>
+                <span id="clip-status" role="status"></span>
+              </div></div>
             </section>
             <details class="guide-card"><summary>精听练习方法</summary><ol><li>第一遍原速听，选出答案。</li><li>提交后对照选项，标出没听清的时间点。</li><li>用 A/B 循环回听，再用自己的话说明依据。</li></ol></details>
           </div>
@@ -67,7 +74,7 @@
           </section>
         </div>
       </section>
-      <section id="history-view" hidden><div class="page-heading"><div><div class="eyebrow">当前课程</div><h1>学习记录</h1><p id="history-context"></p></div><button id="back-practice" class="secondary">回到当前练习</button></div><div class="history-summary" id="history-summary"></div><div id="history-list"></div></section>
+      <section id="history-view" hidden><div class="page-heading"><div><div class="eyebrow">当前课程</div><h1>学习记录</h1><p id="history-context"></p></div><button id="back-practice" class="secondary">回到当前练习</button></div><div class="history-summary" id="history-summary"></div><div id="history-clip-dock"></div><div id="history-list"></div></section>
     </main>
   </div>
   <dialog id="confirm-new"><h2>开始新一轮练习？</h2><p>已提交的答案和复盘会留在学习记录中。</p><div class="dialog-actions"><button id="cancel-new" class="secondary">先不开始</button><button id="confirm-new-button" class="primary">开始新一轮</button></div></dialog>

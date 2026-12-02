@@ -144,6 +144,20 @@ progress::-webkit-progress-value { background: #54916a; border-radius: 6px; }
 textarea { display:block; width:100%; min-height:64px; resize:vertical; padding:9px 11px; margin-top:5px; border:1px solid #cbd7c8; border-radius:7px; background:#fdfef9; color:var(--ink); }
 .offline-transcript { margin-top: 16px; }
 .offline-transcript p, .history-card p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.question-clips { margin-top: 10px; }
+.clip-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; font-size: 12px; margin: 5px 0; }
+.clip-label { color: #48604e; font-weight: 600; }
+.clip-time { font-family: Consolas, monospace; color: #47675a; font-variant-numeric: tabular-nums; }
+.clip-line button { border: 1px solid #bfcfbd; border-radius: 5px; padding: 3px 8px; color: #315747; background: #f5f8f0; font-size: 11px; }
+.clip-line button:hover:not(:disabled) { background: #e5eedc; }
+.clip-line .clip-delete { border-color: transparent; background: transparent; color: #7a5046; }
+#clip-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 7px; }
+#practice-clip-dock #clip-controls { border-top: 1px solid #527367; padding-top: 10px; margin-top: 10px; color: #e4efdc; }
+#history-clip-dock #clip-controls { margin-bottom: 14px; padding: 9px 13px; border-radius: 7px; background: #e9f0e1; }
+#clip-controls label, #clip-status { font-size: 11px; }
+#clip-status:not(:empty) { flex-basis: 100%; }
+#clip-repeat, #clip-stop { font-size: 11px; padding: 2px 5px; border-radius: 4px; border: 1px solid #b0bfb0; background: #fbfdf6; color: var(--pine); }
+#practice-clip-dock #clip-stop { border-color: #75927f; background: transparent; color: #e8f2df; }
 .banner { color: #744d28; background: #fff2d9; border: 1px solid #ddbe87; padding: 11px 14px; border-radius: 7px; margin-bottom: 14px; }
 .library-filters { display: flex; align-items: center; flex-wrap: wrap; padding: 12px 18px; gap: 14px; margin-bottom: 14px; }
 .library-filters label { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--muted); }

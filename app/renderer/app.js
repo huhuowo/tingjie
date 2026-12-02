@@ -1,9 +1,11 @@
 'use strict';
 const $=id=>document.getElementById(id);
-let model, pending=0, queue=Promise.resolve(), pointA=null,pointB=null,looping=false;
+let model, pending=0, queue=Promise.resolve(), pointA=null,pointB=null;
 let lastPlaybackSave=0,transitioning=false,mediaReady=false;
 let confirmMode='new';
 const audio=$('audio');
+let historyPreviewPosition = null;
+const clipPlayer = new ClipPlayer(audio, updateClipControls, error);
 const timeline = $('playback-position');
 let previewingPosition = false;
 const time=t=>Number.isFinite(t)?`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`:'--:--';
@@ -17,6 +19,8 @@ function save(fn){pending++;$('save-state').textContent='正在保存…';$('sav
 function updateAnswered(){if(!model)return;const n=Object.keys(model.state.active.answers).length;$('answered').textContent=`${n} / ${model.pack.questions.length} 已答`;$('answer-progress').max=model.pack.questions.length;$('answer-progress').value=n;$('submit').disabled=n!==model.pack.questions.length||model.locked;$('history-count').textContent=model.history.length;}
 function showPage(page){
   if (!model) return;
+  if (clipPlayer.active?.key !== 'manual') clipPlayer.stop();
+  if (page !== 'history') restoreHistoryPosition();
   for (const name of ['library','practice','history']) {
     const current = page === name;
     $(name + '-view').hidden = !current;
@@ -29,14 +33,104 @@ function showPage(page){
   if (page !== 'practice') audio.pause();
   if (page === 'history') { renderHistorySummary(); renderHistory(); }
   if (page === 'library') renderLibrary();
+  const dock = page === 'history' ? $('history-clip-dock') : $('practice-clip-dock');
+  dock.append($('clip-controls'));
+  updateClipControls();
   window.scrollTo(0, 0);
 }
 function switchView(history){showPage(history ? 'history' : 'practice');}
+function restoreHistoryPosition(){
+  if (historyPreviewPosition === null) return;
+  if (mediaReady) audio.currentTime = historyPreviewPosition;
+  historyPreviewPosition = null;
+}
 function element(tag, className, text){
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
+}
+function clipLabel(clip) {
+  const clock = seconds => time(seconds).padStart(5, '0');
+  if (Math.floor(clip.start) === Math.floor(clip.end)) {
+    const tenth = value => clock(value) + '.' + Math.floor((value % 1) * 10);
+    return tenth(clip.start) + '–' + tenth(clip.end);
+  }
+  return clock(clip.start) + '–' + clock(clip.end);
+}
+function clipLine(label, clip, qid, type, attemptId = '') {
+  const row = element('div','clip-line');
+  row.append(element('span','clip-label',label), element('span','clip-time',clipLabel(clip)));
+  const button = element('button','clip-play','播放');
+  button.type = 'button';
+  button.dataset[type] = qid;
+  button.dataset.start = String(clip.start);
+  button.dataset.end = String(clip.end);
+  if (attemptId) button.dataset.attemptId = attemptId;
+  button.setAttribute('aria-label',label + '，' + clipLabel(clip) + '，播放');
+  button.onclick = () => {
+    if (!mediaReady || transitioning || !clipPlayer.valid(clip)) return;
+    if (type === 'historyClip' && historyPreviewPosition === null) historyPreviewPosition = audio.currentTime;
+    const total = $('clip-repeat').value === 'infinite' ? Infinity : Number($('clip-repeat').value);
+    clipPlayer.start(clip,total, '第 ' + qid + ' 题 · ' + (type === 'evidenceClip' ? '教材片段' : '我的片段'),type + ':' + attemptId + ':' + qid);
+  };
+  row.append(button);
+  return row;
+}
+function fillClipPanel(panel, qid) {
+  const active = model.state.active;
+  const own = active.clips?.[qid];
+  const evidence = model.review?.evidenceClips?.[qid];
+  panel.replaceChildren();
+  if (evidence && Number.isFinite(evidence.start) && Number.isFinite(evidence.end) && evidence.start >= 0 && evidence.end > evidence.start + 0.3) {
+    panel.append(clipLine('教材片段', evidence, qid, 'evidenceClip'));
+  }
+  const ownRow = own ? clipLine('我的回听片段',own,qid,'playClip') : element('div','clip-line');
+  if (!own) ownRow.append(element('span','clip-label','我的回听片段'));
+  const store = element('button', 'clip-save', own ? '用 A/B 更新' : '保存 A/B 到本题');
+  store.type = 'button';
+  store.dataset.saveClip = qid;
+  store.title = '在播放器依次设置 A 和 B，然后保存这道题的回听位置';
+  const persist = value => act(async () => {
+    if (model.locked || transitioning) return;
+    if (value && (!mediaReady || !clipPlayer.valid(value))) return;
+    if (clipPlayer.active?.key === 'playClip::' + qid) clipPlayer.stop();
+    await save(() => window.cet6.clip(qid, value));
+    if (panel.isConnected && model.state.active.id === active.id) {
+      const hadFocus = panel.contains(document.activeElement);
+      fillClipPanel(panel,qid);
+      if (!$('history-view').hidden) renderHistory();
+      updateClipControls();
+      if (hadFocus) panel.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+    }
+  });
+  store.onclick = () => persist({start:pointA,end:pointB});
+  ownRow.append(store);
+  if (own) {
+    const remove = element('button','clip-delete','删除');
+    remove.type = 'button';
+    remove.dataset.deleteClip = qid;
+    remove.setAttribute('aria-label','删除第 ' + qid + ' 题的回听片段');
+    remove.onclick = () => persist(null);
+    ownRow.append(remove);
+  }
+  panel.append(ownRow);
+}
+function updateClipControls() {
+  updateLoop();
+  const run = clipPlayer.active?.key === 'manual' ? null : clipPlayer.active;
+  const historical = !$('history-view').hidden;
+  $('clip-controls').hidden = historical ? !document.querySelector('[data-history-clip]') : !model?.state.active.submittedAt;
+  $('clip-stop').hidden = !run;
+  $('clip-repeat').disabled = transitioning || !!run;
+  const plays = run && (run.total === Infinity ? String(run.pass) : run.pass + '/' + run.total);
+  $('clip-status').textContent = run ? run.label + ' · 第 ' + plays + ' 遍' : clipPlayer.message;
+  const canSave = mediaReady && !transitioning && !model?.locked && clipPlayer.valid({start:pointA,end:pointB});
+  for (const button of document.querySelectorAll('[data-save-clip]')) button.disabled = !canSave;
+  for (const button of document.querySelectorAll('[data-delete-clip]')) button.disabled = transitioning || model?.locked;
+  for (const button of document.querySelectorAll('.clip-play')) {
+    button.disabled = !mediaReady || transitioning || !clipPlayer.valid({start:Number(button.dataset.start),end:Number(button.dataset.end)});
+  }
 }
 function renderHistorySummary(){
   const target = $('history-summary');
@@ -125,8 +219,30 @@ function fillDateFilter(id, values, allLabel, suffix){
   select.value = values.includes(previous) ? previous : '';
   return select.value;
 }
-function renderHistory(){const list=$('history-list');list.replaceChildren();if(!model.history.length){const p=document.createElement('div');p.className='empty-state';p.textContent='还没有提交记录。完成一次练习，答案与复盘就会留在这里。';list.append(p);return;}
-  for(const a of model.history){const card=document.createElement('article');card.className='history-card';const score=document.createElement('span');score.className='history-score';score.textContent=`${a.score} / ${model.pack.questions.length}`;card.append(score);const title=document.createElement('h2');title.textContent=model.pack.id+' · '+model.pack.section;card.append(title);const date=document.createElement('time');date.textContent=new Date(a.submittedAt).toLocaleString('zh-CN');card.append(date);const answers=document.createElement('div');answers.className='history-answers';answers.textContent='你的作答：'+Object.entries(a.answers).map(([q,v])=>`${q}${v}`).join(' · ');card.append(answers);for(const [q,n]of Object.entries(a.notes)){if(n){const note=document.createElement('p');note.textContent=`第${q}题复盘：${n}`;card.append(note);}}list.append(card);}}
+function renderHistory(){
+  const list = $('history-list');
+  list.replaceChildren();
+  if (!model.history.length) {
+    list.append(element('div','empty-state','还没有提交记录。完成一次练习，答案与复盘就会留在这里。'));
+    return;
+  }
+  for (const attempt of model.history) {
+    const card = element('article','history-card');
+    card.append(element('span','history-score',attempt.score + ' / ' + model.pack.questions.length));
+    card.append(element('h2','',model.pack.id + ' · ' + model.pack.section));
+    card.append(element('time','',new Date(attempt.submittedAt).toLocaleString('zh-CN')));
+    const answers = Object.entries(attempt.answers).map(([qid,letter]) => qid + letter);
+    card.append(element('div','history-answers','你的作答：' + answers.join(' · ')));
+    for (const [qid,note] of Object.entries(attempt.notes)) {
+      if (note) card.append(element('p','','第' + qid + '题复盘：' + note));
+    }
+    for (const [qid,clip] of Object.entries(attempt.clips || {})) {
+      const row = clipLine('第 ' + qid + ' 题 · 我的回听片段', clip, qid, 'historyClip', attempt.id);
+      card.append(row);
+    }
+    list.append(card);
+  }
+}
 function renderCatalog(){
   const picker = $('pack-select');
   const groups = new Map();
@@ -191,9 +307,15 @@ function render(){
       const mark=document.createElement('span');mark.className='letter';mark.textContent=letter;const content=document.createElement('span');content.textContent=text;label.append(input,mark,content);opts.append(label);}
     field.append(opts);
     if(submitted){const review=document.createElement('p');review.className='review-note';review.textContent=`正确答案 ${model.review.answers[q.id]} · ${model.review.notes[q.id]}`;field.append(review);const label=document.createElement('label');label.className='note-label';label.textContent='我的复盘 · 哪一处没听明白？';const note=document.createElement('textarea');note.id='note-'+q.id;note.maxLength=4000;note.placeholder='例如：01:24，认识单词，但连读时没有听出来。';note.value=active.notes[q.id]||'';note.addEventListener('input',()=>{const value=note.value;save(()=>window.cet6.note(q.id,value)).catch(()=>{});});label.append(note);field.append(label);}
+    if (submitted) {
+      const panel = element('div','question-clips');
+      panel.dataset.questionClips = q.id;
+      fillClipPanel(panel, q.id);
+      field.append(panel);
+    }
     target.append(field);
   }
-  updateAnswered();saved();
+  updateAnswered();updateClipControls();saved();
 }
 async function flush(){await queue;if($('save-state').classList.contains('save-failed'))throw new Error('还有内容未保存，请保留本次笔记并处理保存问题后再切换。');}
 function setMediaReady(ready){
@@ -203,6 +325,7 @@ function setMediaReady(ready){
   timeline.disabled = !ready || transitioning;
   showPosition(ready ? audio.currentTime : 0);
   for (const id of ['toggle-play','seek-back','seek-forward','mark-a','mark-b']) $(id).disabled = !ready;
+  updateClipControls();
 }
 function loadAudio(){
   setMediaReady(false);
@@ -220,15 +343,16 @@ function setTransitioning(busy){
   $('pack-select').disabled = busy || model.locked;
   $('question-form').inert = busy;
   $('after-submit').inert = busy;
+  updateClipControls();
 }
 async function changePractice(fn){
   if(transitioning)return;
   setTransitioning(true);
   try{
-    audio.pause();await flush();
+    clipPlayer.stop();audio.pause();restoreHistoryPosition();await flush();
     if(model&&!model.locked&&mediaReady){const position=audio.currentTime;await save(()=>window.cet6.playback(position));}
     const next=await fn();
-    if(next){model=next;pointA=null;pointB=null;looping=false;confirmMode='new';updateLoop();render();loadAudio();switchView(false);window.scrollTo(0,0);}
+    if(next){model=next;pointA=null;pointB=null;confirmMode='new';updateLoop();render();loadAudio();switchView(false);window.scrollTo(0,0);}
   }finally{setTransitioning(false);$('pack-select').value=model.pack.id;}
 }
 $('pack-select').onchange=()=>{const id=$('pack-select').value;act(()=>changePractice(()=>window.cet6.switchPack(id)));};
@@ -282,9 +406,10 @@ function updatePlayControl(){
 for (const event of ['play','pause','ended','emptied']) audio.addEventListener(event,updatePlayControl);
 function skipAudio(seconds){
   if (!mediaReady || transitioning) return;
-  // Constrain jumps to the active A/B passage while it is repeating.
-  const start = looping ? pointA : 0;
-  const end = looping ? pointB : audio.duration;
+  const manual = clipPlayer.active?.key === 'manual';
+  if (clipPlayer.active && !manual) clipPlayer.stop();
+  const start = manual ? pointA : 0;
+  const end = manual ? pointB : audio.duration;
   audio.currentTime = Math.max(start, Math.min(end, audio.currentTime + seconds));
 }
 $('seek-back').onclick = () => skipAudio(-5);
@@ -297,6 +422,7 @@ function showPosition(seconds, updateThumb = true){
   $('position-time').textContent = elapsed + ' / ' + total;
 }
 timeline.addEventListener('input', () => {
+  if (clipPlayer.active && clipPlayer.active.key !== 'manual') clipPlayer.stop();
   previewingPosition = true;
   showPosition(Math.min(timeline.valueAsNumber, audio.duration), false);
 });
@@ -304,10 +430,9 @@ timeline.addEventListener('change', () => {
   previewingPosition = false;
   if (!mediaReady || transitioning) return;
   const target = Math.min(timeline.valueAsNumber, audio.duration);
-  if (looping && (target < pointA || target >= pointB)) {
-    looping = false;
-    updateLoop();
-  }
+  if (clipPlayer.active?.key === 'manual') {
+    if (target < pointA || target >= pointB) clipPlayer.release();
+  } else if (clipPlayer.active) clipPlayer.stop();
   audio.currentTime = target;
   showPosition(target);
 });
@@ -319,16 +444,46 @@ function cancelPreview(){
 timeline.addEventListener('pointercancel', cancelPreview);
 timeline.addEventListener('pointerup', () => requestAnimationFrame(cancelPreview));
 timeline.addEventListener('blur', cancelPreview);
-function updateLoop(){$('loop').disabled=pointA===null||pointB===null;$('loop').textContent=looping?'停止循环':'开启循环';$('loop').classList.toggle('enabled',looping);$('loop-status').textContent=pointA===null?'卡住的句子，可以设 A、B 两点反复听。':`A ${time(pointA)} → B ${pointB===null?'待设置':time(pointB)}${looping?' · 循环中':''}`;}
-$('mark-a').onclick=()=>{pointA=audio.currentTime;pointB=null;looping=false;updateLoop();};
-$('mark-b').onclick=()=>{if(pointA===null||audio.currentTime<=pointA+.3){$('loop-status').textContent='先设起点 A，再把音频移动到更后的终点 B。';return;}pointB=audio.currentTime;updateLoop();};
-$('loop').onclick=()=>{looping=!looping;if(looping){audio.currentTime=pointA;audio.play().catch(error);}updateLoop();};
+function updateLoop(){
+  const manual = clipPlayer.active?.key === 'manual';
+  $('loop').disabled = !mediaReady || transitioning || !clipPlayer.valid({start:pointA,end:pointB});
+  $('loop').textContent = manual ? '停止循环' : '开启循环';
+  $('loop').classList.toggle('enabled', manual);
+  $('loop-status').textContent = pointA === null ? '卡住的句子，可以设 A、B 两点反复听。' :
+    'A ' + time(pointA) + ' → B ' + (pointB === null ? '待设置' : time(pointB)) + (manual ? ' · 循环中' : '');
+}
+$('mark-a').onclick = () => {
+  const position = audio.currentTime;
+  if (clipPlayer.active?.key === 'manual') clipPlayer.release();
+  else clipPlayer.stop();
+  pointA = position;
+  pointB = null;
+  updateClipControls();
+};
+$('mark-b').onclick = () => {
+  const position = audio.currentTime;
+  if (!clipPlayer.valid({start:pointA,end:position})) {
+    $('loop-status').textContent = '先设起点 A，再把音频移动到更后的终点 B。';
+    return;
+  }
+  pointB = position;
+  if (clipPlayer.active?.key === 'manual') {
+    clipPlayer.active.end = position;
+    clipPlayer.scheduleBoundary();
+  } else clipPlayer.stop();
+  updateClipControls();
+};
+$('loop').onclick = () => {
+  if (clipPlayer.active?.key === 'manual') clipPlayer.release();
+  else clipPlayer.start({start:pointA,end:pointB}, Infinity, 'A/B 循环', 'manual');
+};
+$('clip-stop').onclick = () => clipPlayer.stop('已停止回听');
 audio.addEventListener('loadedmetadata',()=>{$('audio-error').hidden=true;$('duration').textContent='全长 '+time(audio.duration);if(model && Number.isFinite(audio.duration)){audio.currentTime=Math.min(model.state.active.playback,audio.duration);setMediaReady(true);}});
-audio.addEventListener('error',()=>{setMediaReady(false);pointA=null;pointB=null;looping=false;updateLoop();$('audio-error').hidden=false;});
-audio.addEventListener('timeupdate',()=>{if(looping&&pointB!==null&&audio.currentTime>=pointB)audio.currentTime=pointA;if(mediaReady&&!previewingPosition)showPosition(audio.currentTime);if(model&&!model.locked&&!transitioning&&mediaReady&&Date.now()-lastPlaybackSave>5000){lastPlaybackSave=Date.now();const t=audio.currentTime;save(()=>window.cet6.playback(t)).catch(()=>{});}});
-audio.addEventListener('pause',()=>{if(model&&!model.locked&&!transitioning&&mediaReady){const t=audio.currentTime;save(()=>window.cet6.playback(t)).catch(()=>{});}});
+audio.addEventListener('error',()=>{clipPlayer.stop();setMediaReady(false);pointA=null;pointB=null;updateLoop();$('audio-error').hidden=false;});
+audio.addEventListener('timeupdate',()=>{if(mediaReady&&!previewingPosition)showPosition(audio.currentTime);if(historyPreviewPosition===null&&model&&!model.locked&&!transitioning&&mediaReady&&Date.now()-lastPlaybackSave>5000){lastPlaybackSave=Date.now();const t=audio.currentTime;save(()=>window.cet6.playback(t)).catch(()=>{});}});
+audio.addEventListener('pause',()=>{if(historyPreviewPosition===null&&model&&!model.locked&&!transitioning&&mediaReady){const t=audio.currentTime;save(()=>window.cet6.playback(t)).catch(()=>{});}});
 audio.addEventListener('seeked', () => {
-  if (!model || model.locked || transitioning || !mediaReady || !audio.paused) return;
+  if (historyPreviewPosition !== null || !model || model.locked || transitioning || !mediaReady || !audio.paused) return;
   const position = audio.currentTime;
   if (Math.abs(position - model.state.active.playback) > 0.05) {
     save(() => window.cet6.playback(position)).catch(() => {});

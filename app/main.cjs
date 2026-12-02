@@ -46,7 +46,7 @@ else {
   });
   win.webContents.session.setPermissionRequestHandler((_wc,_permission,callback)=>callback(false));
   handle('load',()=>snapshot());
-  for(const [name,method] of Object.entries({answer:'answer',note:'note',playback:'playback',submit:'submit',new:'newAttempt',recover:'recover',switch:'switchPack'}))
+  for(const [name,method] of Object.entries({answer:'answer',note:'note',clip:'clip',playback:'playback',submit:'submit',new:'newAttempt',recover:'recover',switch:'switchPack'}))
     handle(name,(...args)=>{store[method](...args);return snapshot();});
   handle('export',async()=>{
     if(store.locked)throw new Error('记录尚未恢复，请先导入有效备份或重新开始。');
